@@ -118,10 +118,27 @@ source install/setup.bash
 
 ## Run
 
+Source the all-in-one helper in each terminal (configures ROS 2 Jazzy, workspace overlay, `.venv` `PYTHONPATH`, and Isaac Sim 6.0.0 paths):
+
+```bash
+source /home/amir/workspaces/ros2_ws/src/yolov11_warehouse_pallet_detector/scripts/launch.bash
+```
+
 ### Passive Monocular 6-DoF Mode (Default)
 
 ```bash
 ros2 launch yolov11_warehouse_pallet_detector yolov11_core.launch.py
+```
+
+### With Isaac Sim Nova Carter Warehouse (`carter_warehouse_navigation.usd`)
+
+```bash
+ros2 launch yolov11_warehouse_pallet_detector yolov11_core.launch.py \
+  model_path:=/home/amir/workspaces/ros2_ws/src/yolov11_warehouse_pallet_detector/models/whole_pallet_n_640.engine \
+  image_topic:=/front_stereo_camera/left/image_raw \
+  camera_info_topic:=/front_stereo_camera/left/camera_info \
+  imgsz:=640 \
+  use_sim_time:=true
 ```
 
 ### RGB-D Back-Projection Ablation Mode
@@ -132,31 +149,34 @@ ros2 launch yolov11_warehouse_pallet_detector yolov11_core.launch.py \
   depth_topic:=/camera/aligned_depth_to_color/image_raw
 ```
 
-### Multi-Backend Override & Live Parameter Tuning
+### Live Inspection, TF2, RViz2 & Dynamic Parameter Tuning
 
 ```bash
-ros2 launch yolov11_warehouse_pallet_detector yolov11_core.launch.py \
-  model_path:=/absolute/path/to/whole_pallet_n_640.engine \
-  imgsz:=640 \
-  pallet_type:=eur \
-  conf_threshold:=0.30
+ros2 topic hz /yolov11_detector/pallet_poses
+ros2 topic echo /yolov11_detector/pallet_poses
+ros2 topic echo /yolov11_detector/timing_metrics
+ros2 run tf2_ros tf2_echo camera_optical_frame pallet_0
 
 # Tune live without restarting:
 ros2 param set /yolov11_detector conf_threshold 0.35
 ros2 param set /yolov11_detector iou_threshold 0.50
 ros2 param set /yolov11_detector enable_pnp false
+ros2 param set /yolov11_detector enable_pnp true
+
+# Visualize (set Fixed Frame = camera_optical_frame or left camera optical frame):
+rviz2
 ```
 
 ## Multi-Backend Model Export
 
 Download and/or export `yolov11n` (`320, 640, 960, 1280`) and `yolov11s`
-(`640, 1280`) across `.pt`, `.onnx`, and TensorRT FP16 (`.engine`):
+(`640, 1280`) across `.pt`, `.onnx`, and TensorRT (`.engine`):
 
 ```bash
 # Preview planned exports
 python3 scripts/export_models.py --dry-run
 
-# Export all configured resolutions and backends (with optional Hugging Face download)
+# Export all configured resolutions and backends (downloads from EFFGRP on HF)
 python3 scripts/export_models.py --download --formats pt onnx engine --device 0
 ```
 
@@ -168,7 +188,7 @@ frames, generating `benchmarks/results.csv` and `benchmarks/SUMMARY.md`:
 ```bash
 # Sweep available models (auto-uses ROS 2 when sourced, standalone otherwise)
 python3 scripts/benchmark_ros2.py \
-  --pt-resolutions 320 640 960 1280 \
+  --mode ros2 \
   --warmup 20 \
   --frames 200 \
   --depth-ablation
@@ -178,21 +198,38 @@ python3 scripts/benchmark_ros2.py --image-dir /path/to/warehouse_frames
 
 # Benchmark against a recorded rosbag2 or live Isaac Sim stream
 python3 scripts/benchmark_ros2.py --mode ros2 --rosbag /path/to/warehouse_bag
-python3 scripts/benchmark_ros2.py --mode ros2 --live --image-topic /camera/image_raw
+python3 scripts/benchmark_ros2.py --mode ros2 --live --image-topic /front_stereo_camera/left/image_raw --camera-info-topic /front_stereo_camera/left/camera_info
 ```
 
-## Isaac Sim
+## Isaac Sim 6.0.0
 
-Source the helper when you only need the Isaac Sim paths:
+Default Isaac Sim install path in `scripts/launch.bash` is
+`/mnt/d/isaacsim/isaac-sim-6.0.0` (Windows: `D:\isaacsim\isaac-sim-6.0.0`).
+
+### Recommended Built-In Warehouse Stages
+
+1. `/Isaac/Samples/ROS2/Scenario/carter_warehouse_navigation.usd` *(default — full warehouse with pallets, racks, and Nova Carter ROS 2 camera rig)*
+2. `/Isaac/Environments/Simple_Warehouse/warehouse_with_forklifts.usd` *(warehouse with forklifts & pallets)*
+3. `/Isaac/Environments/Simple_Warehouse/warehouse.usd` *(simple warehouse environment)*
+
+### Launch From WSL2
 
 ```bash
-source scripts/launch.bash
+# Option A: Start Carter Warehouse ROS 2 stereo demo (auto-enables camera publishers + /clock)
+scripts/launch.bash carter
+
+# Option B: Open the default or a custom warehouse USD stage in Isaac Sim GUI
+scripts/launch.bash start
+WAREHOUSE_USD=/Isaac/Environments/Simple_Warehouse/warehouse_with_forklifts.usd scripts/launch.bash start
 ```
 
-Start Isaac Sim and open a warehouse USD stage:
+### Launch From Windows PowerShell / CMD (with ROS 2 Jazzy Bridge)
 
-```bash
-WAREHOUSE_USD=/absolute/path/to/warehouse_world.usd scripts/launch.bash start
+```bat
+cd /d D:\isaacsim\isaac-sim-6.0.0
+call setup_ros_env.bat
+set ROS_DOMAIN_ID=0
+python.bat standalone_examples\api\isaacsim.ros2.bridge\carter_stereo.py
 ```
 
 ## Checks & Tests

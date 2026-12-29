@@ -1,15 +1,41 @@
 #!/usr/bin/env bash
 
-# Source this file to export Isaac Sim paths, or execute it to start the
-# warehouse USD configured by WAREHOUSE_USD.
-
-export PYTHONPATH="${PYTHONPATH:-}:/home/amir/Downloads/librealsense/build/Release"
-export ISAAC_ROS_WS="${ISAAC_ROS_WS:-${HOME}/workspaces/isaac_ros-dev/}"
-export ISAACSIM_PATH="${ISAACSIM_PATH:-/mnt/e/isaacsim}"
-export ISAACSIM_PYTHON="${ISAACSIM_PYTHON:-${ISAACSIM_PATH}/python.bat}"
-export ISAACSIM="${ISAACSIM:-${ISAACSIM_PATH}/isaac-sim.bat}"
+# Source this file to configure ROS 2 Jazzy, the local .venv PYTHONPATH, and
+# Isaac Sim 6.0.0 paths, or execute it to launch a warehouse USD stage.
 
 _yolov11_script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_yolov11_pkg_dir="$(cd "${_yolov11_script_dir}/.." && pwd)"
+_yolov11_ws_dir="$(cd "${_yolov11_pkg_dir}/../.." && pwd)"
+
+export ROS_DISTRO="${ROS_DISTRO:-jazzy}"
+export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"
+export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
+
+export ISAAC_ROS_WS="${ISAAC_ROS_WS:-${HOME}/workspaces/isaac_ros-dev/}"
+export ISAACSIM_PATH="${ISAACSIM_PATH:-/mnt/d/isaacsim/isaac-sim-6.0.0}"
+export ISAACSIM_PYTHON="${ISAACSIM_PYTHON:-${ISAACSIM_PATH}/python.bat}"
+export ISAACSIM="${ISAACSIM:-${ISAACSIM_PATH}/isaac-sim.bat}"
+export WAREHOUSE_USD="${WAREHOUSE_USD:-/Isaac/Samples/ROS2/Scenario/carter_warehouse_navigation.usd}"
+
+# Source ROS 2 Jazzy and workspace install overlay if present
+if [[ -f "/opt/ros/${ROS_DISTRO}/setup.bash" ]]; then
+    # shellcheck disable=SC1090
+    source "/opt/ros/${ROS_DISTRO}/setup.bash"
+fi
+if [[ -f "${_yolov11_ws_dir}/install/setup.bash" ]]; then
+    # shellcheck disable=SC1090
+    source "${_yolov11_ws_dir}/install/setup.bash"
+fi
+
+# Prepend package .venv site-packages so ultralytics/torch/cv2 are importable by ROS 2
+_yolov11_venv_site="${_yolov11_pkg_dir}/.venv/lib/python3.12/site-packages"
+if [[ -d "${_yolov11_venv_site}" ]] && [[ ":${PYTHONPATH:-}:" != *":${_yolov11_venv_site}:"* ]]; then
+    export PYTHONPATH="${_yolov11_venv_site}:${PYTHONPATH:-}"
+fi
+if [[ -d "/home/amir/Downloads/librealsense/build/Release" ]] && \
+   [[ ":${PYTHONPATH:-}:" != *":/home/amir/Downloads/librealsense/build/Release:"* ]]; then
+    export PYTHONPATH="${PYTHONPATH:-}:/home/amir/Downloads/librealsense/build/Release"
+fi
 
 _yolov11_is_sourced() {
     [[ "${BASH_SOURCE[0]}" != "${0}" ]]
@@ -28,20 +54,21 @@ _yolov11_return_or_exit() {
 _yolov11_usage() {
     printf '%s\n' "Usage:"
     printf '%s\n' "  source scripts/launch.bash"
-    printf '%s\n' "  WAREHOUSE_USD=/path/to/world.usd scripts/launch.bash [start]"
+    printf '%s\n' "  scripts/launch.bash [start|carter|help]"
+    printf '%s\n' "  WAREHOUSE_USD=/Isaac/Environments/Simple_Warehouse/warehouse_with_forklifts.usd scripts/launch.bash start"
+    printf '%s\n' ""
+    printf '%s\n' "Available NVIDIA warehouse stages (resolved via Isaac Sim asset root):"
+    printf '%s\n' "  /Isaac/Samples/ROS2/Scenario/carter_warehouse_navigation.usd   (default, includes Nova Carter ROS 2 cameras)"
+    printf '%s\n' "  /Isaac/Environments/Simple_Warehouse/warehouse_with_forklifts.usd"
+    printf '%s\n' "  /Isaac/Environments/Simple_Warehouse/warehouse.usd"
 }
 
 _yolov11_start_isaac_sim() {
     local open_stage_script="${_yolov11_script_dir}/open_warehouse_stage.py"
 
-    if [[ -z "${WAREHOUSE_USD:-}" ]]; then
-        printf '%s\n' "ERROR: WAREHOUSE_USD is not set."
-        printf '%s\n' "Set it to the Isaac Sim warehouse USD path before starting."
-        return 1
-    fi
-
     if [[ ! -e "${ISAACSIM}" ]]; then
         printf '%s\n' "ERROR: ISAACSIM does not exist: ${ISAACSIM}"
+        printf '%s\n' "Override ISAACSIM_PATH if installed elsewhere."
         return 1
     fi
 
@@ -50,18 +77,51 @@ _yolov11_start_isaac_sim() {
         return 1
     fi
 
+    local win_script="${open_stage_script}"
+    if command -v wslpath >/dev/null 2>&1; then
+        win_script="$(wslpath -w "${open_stage_script}")"
+    fi
+
     printf '%s\n' "Starting Isaac Sim: ${ISAACSIM}"
     printf '%s\n' "Opening warehouse stage: ${WAREHOUSE_USD}"
-    "${ISAACSIM}" --exec "${open_stage_script}"
+    "${ISAACSIM}" --exec "${win_script}"
+}
+
+_yolov11_start_carter_stereo() {
+    local carter_script="${ISAACSIM_PATH}/standalone_examples/api/isaacsim.ros2.bridge/carter_stereo.py"
+
+    if [[ ! -e "${ISAACSIM_PYTHON}" ]]; then
+        printf '%s\n' "ERROR: ISAACSIM_PYTHON does not exist: ${ISAACSIM_PYTHON}"
+        return 1
+    fi
+
+    if [[ ! -f "${carter_script}" ]]; then
+        printf '%s\n' "ERROR: Carter stereo example not found: ${carter_script}"
+        return 1
+    fi
+
+    local win_script="${carter_script}"
+    if command -v wslpath >/dev/null 2>&1; then
+        win_script="$(wslpath -w "${carter_script}")"
+    fi
+
+    printf '%s\n' "Starting Carter Warehouse ROS 2 stereo demo: ${carter_script}"
+    printf '%s\n' "Camera topics: /front_stereo_camera/left/image_raw & /front_stereo_camera/left/camera_info"
+    "${ISAACSIM_PYTHON}" "${win_script}"
 }
 
 if _yolov11_is_sourced; then
-    printf '%s\n' "Isaac Sim environment exported."
-    printf '%s\n' "Set WAREHOUSE_USD and run scripts/launch.bash start to open a world."
+    printf '%s\n' "ROS 2 (${ROS_DISTRO}), .venv PYTHONPATH, and Isaac Sim (${ISAACSIM_PATH}) environment configured."
+    printf '%s\n' "Default WAREHOUSE_USD=${WAREHOUSE_USD}"
+    printf '%s\n' "Run 'scripts/launch.bash carter' or 'scripts/launch.bash start' to launch Isaac Sim."
 else
     case "${1:-start}" in
         start)
             _yolov11_start_isaac_sim
+            _yolov11_return_or_exit "$?"
+            ;;
+        carter)
+            _yolov11_start_carter_stereo
             _yolov11_return_or_exit "$?"
             ;;
         help|--help|-h)
