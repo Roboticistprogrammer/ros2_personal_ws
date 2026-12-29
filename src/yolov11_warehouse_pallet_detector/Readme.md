@@ -1,43 +1,92 @@
-# YOLOv11 Warehouse Pallet Detector
+# YOLOv11 Warehouse Pallet Detector & Passive Monocular 6-DoF Localisation
 
-ROS 2 Jazzy package for detecting warehouse pallets from an Isaac Sim camera
-stream with a YOLOv11 model. The default model is packaged in `models/` and the
-detector publishes both annotated images and structured 2D detections.
+ROS 2 Jazzy package for end-to-end **passive monocular warehouse pallet
+detection and 6-DoF pose estimation** (`solvePnP`) with YOLOv11, an optional
+**RGB-D back-projection ablation baseline**, and a reproducible **multi-backend
+(`PyTorch` / `ONNX` / `TensorRT FP16`) latency benchmarking suite**.
+
+## Features
+
+- **Passive Monocular 6-DoF Localisation (`pose_estimator.py`)**:
+  - Subscribes to `sensor_msgs/msg/CameraInfo` (`K`, `D`) alongside RGB frames.
+  - Refines the 4 front-face corners inside each detected pallet ROI via
+    contour/geometric refinement (with a pluggable corner-extractor interface
+    and bounding-box fallback).
+  - Solves 6-DoF pose using `cv2.solvePnPGeneric` (`SOLVEPNP_IPPE`,
+    `SOLVEPNP_ITERATIVE`, or `SOLVEPNP_EPNP`) with configurable physical pallet
+    dimensions (`EUR` `1.20 m × 0.144 m × 0.80 m` or `GMA` `48 × 40 in`).
+  - Publishes `PoseArray`, TF2 frames (`pallet_<id>`), and RViz2 3D wireframe
+    + forward fork-entry arrow `MarkerArray`.
+- **Optional RGB-D Back-Projection Ablation (`use_depth:=true`)**:
+  - Disabled by default (`use_depth:=false`) to preserve interference-free
+    passive monocular operation.
+  - Synchronizes RGB + aligned depth via `ApproximateTimeSynchronizer`,
+    computes median depth inside the inner 50% ROI, back-projects `(X, Y, Z)`
+    using $K^{-1}$, and logs $Z_{\text{pnp}}$ vs. $Z_{\text{depth}}$ error.
+- **Multi-Backend & Live Dynamic Parameter Support**:
+  - Supports `.pt` (PyTorch), `.onnx` (ONNX Runtime), and `.engine`
+    (TensorRT FP16) weights via Ultralytics.
+  - Live runtime tuning via `ros2 param set` for `conf_threshold`,
+    `iou_threshold`, `enable_pnp`, `pnp_method`, `corner_estimation_mode`,
+    `publish_tf`, `publish_markers`, and `publish_annotated_image`.
+- **Instrumented ROS 2 Latency Diagnostics & Benchmarking**:
+  - Publishes per-frame millisecond timings (`pre_ms`, `inf_ms`, `pnp_ms`,
+    `e2e_ms`) on `~/timing_metrics`.
+  - Automated multi-model sweep via `scripts/benchmark_ros2.py` outputting
+    `benchmarks/results.csv` and `benchmarks/SUMMARY.md`.
 
 ## Interfaces
 
-Default input:
+### Subscribed Topics
 
-- `/camera/image_raw` (`sensor_msgs/msg/Image`)
+| Topic | Type | Description |
+| :--- | :--- | :--- |
+| `/camera/image_raw` | `sensor_msgs/msg/Image` | Input RGB image stream (`image_topic`). |
+| `/camera/camera_info` | `sensor_msgs/msg/CameraInfo` | Camera intrinsics $K$ and distortion $D$ (`camera_info_topic`). |
+| `~/depth/image_raw` | `sensor_msgs/msg/Image` | Aligned depth stream, subscribed only when `use_depth:=true` (`depth_topic`). |
 
-Default outputs:
+### Published Topics & TF2
 
-- `/camera/detections/image` (`sensor_msgs/msg/Image`)
-- `/camera/detections` (`vision_msgs/msg/Detection2DArray`)
+| Topic / TF | Type | Description |
+| :--- | :--- | :--- |
+| `/camera/detections` | `vision_msgs/msg/Detection2DArray` | Structured 2D pallet bounding boxes and confidences. |
+| `/camera/detections/image` | `sensor_msgs/msg/Image` | Annotated RGB frame with 2D boxes and projected 3D wireframes/axes. |
+| `~/pallet_poses` | `geometry_msgs/msg/PoseArray` | 6-DoF front-face poses in `camera_optical_frame`. |
+| `~/pallet_markers` | `visualization_msgs/msg/MarkerArray` | RViz2 3D pallet wireframes, fork-entry direction arrows, and distance labels. |
+| `~/timing_metrics` | `std_msgs/msg/String` | Per-frame JSON latency breakdown and optional RGB-D comparison metrics. |
+| `TF2: pallet_<id>` | `geometry_msgs/msg/TransformStamped` | Pallet transforms relative to `camera_optical_frame` (or image `header.frame_id`). |
 
-Launch parameters:
+### Key Launch & Node Parameters (`config/pallet_params.yaml`)
 
-- `model_path`: YOLOv11 `.pt` model path
-- `image_topic`: input camera image topic
-- `annotated_image_topic`: annotated image output topic
-- `detections_topic`: structured detections output topic
-- `confidence_threshold`: minimum detection confidence
-- `device`: Ultralytics device override such as `cpu`, `0`, or `cuda:0`
-- `use_sim_time`: use Isaac Sim clock
+- `params_file`: YAML config file (default `config/pallet_params.yaml`)
+- `model_path`: Path to `.pt`, `.onnx`, or `.engine` weight file
+- `imgsz`: Inference resolution (`320`, `640`, `960`, `1280`)
+- `device`: Ultralytics device (`''`, `cpu`, `0`, `cuda:0`)
+- `conf_threshold` / `iou_threshold`: Detection thresholds (dynamically tunable)
+- `enable_pnp`: Enable monocular 6-DoF `solvePnP` (default `true`, dynamically tunable)
+- `pallet_type`: Physical pallet preset (`eur`, `gma`, or `custom`)
+- `use_depth`: Enable synchronized RGB-D back-projection ablation (default `false`)
+- `use_sim_time`: Use Isaac Sim simulation clock (default `true`)
 
 ## Setup
 
-Install ROS dependencies:
+Install ROS 2 Jazzy dependencies:
 
 ```bash
 sudo apt update
 sudo apt install \
   ros-jazzy-cv-bridge \
+  ros-jazzy-geometry-msgs \
   ros-jazzy-launch \
   ros-jazzy-launch-ros \
+  ros-jazzy-message-filters \
+  ros-jazzy-rcl-interfaces \
   ros-jazzy-rclpy \
   ros-jazzy-sensor-msgs \
+  ros-jazzy-std-msgs \
+  ros-jazzy-tf2-ros \
   ros-jazzy-vision-msgs \
+  ros-jazzy-visualization-msgs \
   python3-colcon-common-extensions
 ```
 
@@ -48,6 +97,8 @@ source /opt/ros/jazzy/setup.bash
 uv venv .venv
 source .venv/bin/activate
 uv pip install -r requirements.txt
+# Optional for ONNX / TensorRT / Hugging Face export workflows:
+# uv pip install onnx onnxslim onnxruntime-gpu tensorrt huggingface-hub
 export PYTHONPATH="$(pwd)/.venv/lib/python3.12/site-packages:${PYTHONPATH}"
 ```
 
@@ -55,7 +106,7 @@ The `.venv` directory is local development state and should not be committed.
 
 ## Build
 
-From the ROS workspace root:
+From the ROS workspace root (`/home/amir/workspaces/ros2_ws`):
 
 ```bash
 source /opt/ros/jazzy/setup.bash
@@ -67,30 +118,67 @@ source install/setup.bash
 
 ## Run
 
-Launch with defaults:
+### Passive Monocular 6-DoF Mode (Default)
 
 ```bash
 ros2 launch yolov11_warehouse_pallet_detector yolov11_core.launch.py
 ```
 
-Override model, topics, or threshold:
+### RGB-D Back-Projection Ablation Mode
 
 ```bash
 ros2 launch yolov11_warehouse_pallet_detector yolov11_core.launch.py \
-  model_path:=/absolute/path/to/whole_pallet_n_640.pt \
-  image_topic:=/camera/image_raw \
-  annotated_image_topic:=/camera/detections/image \
-  detections_topic:=/camera/detections \
-  confidence_threshold:=0.35
+  use_depth:=true \
+  depth_topic:=/camera/aligned_depth_to_color/image_raw
 ```
 
-Run the node directly:
+### Multi-Backend Override & Live Parameter Tuning
 
 ```bash
-ros2 run yolov11_warehouse_pallet_detector yolov11_node \
-  --ros-args \
-  -p image_topic:=/camera/image_raw \
-  -p confidence_threshold:=0.25
+ros2 launch yolov11_warehouse_pallet_detector yolov11_core.launch.py \
+  model_path:=/absolute/path/to/whole_pallet_n_640.engine \
+  imgsz:=640 \
+  pallet_type:=eur \
+  conf_threshold:=0.30
+
+# Tune live without restarting:
+ros2 param set /yolov11_detector conf_threshold 0.35
+ros2 param set /yolov11_detector iou_threshold 0.50
+ros2 param set /yolov11_detector enable_pnp false
+```
+
+## Multi-Backend Model Export
+
+Download and/or export `yolov11n` (`320, 640, 960, 1280`) and `yolov11s`
+(`640, 1280`) across `.pt`, `.onnx`, and TensorRT FP16 (`.engine`):
+
+```bash
+# Preview planned exports
+python3 scripts/export_models.py --dry-run
+
+# Export all configured resolutions and backends (with optional Hugging Face download)
+python3 scripts/export_models.py --download --formats pt onnx engine --device 0
+```
+
+## Reproducible Benchmarking
+
+Sweep all available weights in `models/` with 20 warmup frames and 200 timed
+frames, generating `benchmarks/results.csv` and `benchmarks/SUMMARY.md`:
+
+```bash
+# Sweep available models (auto-uses ROS 2 when sourced, standalone otherwise)
+python3 scripts/benchmark_ros2.py \
+  --pt-resolutions 320 640 960 1280 \
+  --warmup 20 \
+  --frames 200 \
+  --depth-ablation
+
+# Benchmark against a directory of warehouse frames
+python3 scripts/benchmark_ros2.py --image-dir /path/to/warehouse_frames
+
+# Benchmark against a recorded rosbag2 or live Isaac Sim stream
+python3 scripts/benchmark_ros2.py --mode ros2 --rosbag /path/to/warehouse_bag
+python3 scripts/benchmark_ros2.py --mode ros2 --live --image-topic /camera/image_raw
 ```
 
 ## Isaac Sim
@@ -107,20 +195,28 @@ Start Isaac Sim and open a warehouse USD stage:
 WAREHOUSE_USD=/absolute/path/to/warehouse_world.usd scripts/launch.bash start
 ```
 
-The helper uses these defaults, which can be overridden before sourcing or
-running the script:
+## Checks & Tests
 
 ```bash
-export ISAACSIM_PATH=/mnt/e/isaacsim
-export ISAACSIM=${ISAACSIM_PATH}/isaac-sim.bat
-export ISAACSIM_PYTHON=${ISAACSIM_PATH}/python.bat
-```
-
-## Checks
-
-```bash
-python3 -m py_compile yolov11_warehouse_pallet_detector/yolov11_node.py
-python3 -c "import rclpy, cv_bridge, vision_msgs, ultralytics; print('imports ok')"
+python3 -m py_compile \
+  yolov11_warehouse_pallet_detector/pose_estimator.py \
+  yolov11_warehouse_pallet_detector/yolov11_node.py \
+  scripts/export_models.py \
+  scripts/benchmark_ros2.py
+pytest test/test_pose_estimator.py
 colcon test --packages-select yolov11_warehouse_pallet_detector
 colcon test-result --verbose
 ```
+
+## Future Work
+
+The following extensions are intentionally deferred to future iterations and
+documented as part of the system roadmap:
+
+1. **Multi-Object Tracking (`ByteTrack` / `BoT-SORT`)**: Persistent track IDs
+   and temporal pose smoothing across warehouse aisles and occlusions.
+2. **Dataset Expansion for Empty & Racked Pallets**: Broadening training data
+   beyond floor-level whole pallets to multi-tier racking, damaged pallets, and
+   partially occluded fork pockets.
+3. **Physical AMR / Forklift Trials**: Closed-loop validation on physical
+   warehouse mobile manipulators under real lighting and floor reflections.

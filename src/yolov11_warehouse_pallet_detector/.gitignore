@@ -1,0 +1,16 @@
+# Paper drafts & generated PDFs (kept local until ready for submission)
+paper/
+
+# Local downloaded/exported multi-backend sweep weights
+# (reproducible via scripts/export_models.py; default whole_pallet_n_640.{pt,onnx} stay tracked)
+models/*.engine
+models/*.trt
+models/whole_pallet_n_320.*
+models/whole_pallet_n_960.*
+models/whole_pallet_n_1280.*
+models/whole_pallet_s_*.*
+
+# Local editor / WSL metadata
+.specstory/
+*:Zone.Identifier
+.licenses/

@@ -1,0 +1,53 @@
+yolov11_detector:
+  ros__parameters:
+    # Model & inference settings
+    imgsz: 640
+    conf_threshold: 0.25
+    iou_threshold: 0.45
+    device: ''
+    half: false
+
+    # Input / output topics
+    image_topic: '/camera/image_raw'
+    camera_info_topic: '/camera/camera_info'
+    depth_topic: '~/depth/image_raw'
+    annotated_image_topic: '/camera/detections/image'
+    detections_topic: '/camera/detections'
+    poses_topic: '~/pallet_poses'
+    markers_topic: '~/pallet_markers'
+    timing_topic: '~/timing_metrics'
+
+    # Passive monocular 6-DoF pose estimation (solvePnP)
+    enable_pnp: true
+    # Supported presets: 'eur' (1.20 x 0.144 x 0.80 m),
+    # 'gma' (1.2192 x 0.144 x 1.016 m), or 'custom'
+    pallet_type: 'eur'
+    pallet_width_m: 1.20
+    pallet_height_m: 0.144
+    pallet_depth_m: 0.80
+    # Supported methods: 'ippe', 'iterative', 'epnp'
+    pnp_method: 'ippe'
+    # Supported corner extractors: 'contour', 'bbox'
+    corner_estimation_mode: 'contour'
+    min_contour_area_ratio: 0.25
+
+    # TF2 & RViz2 visualization outputs
+    publish_tf: true
+    publish_markers: true
+    publish_annotated_image: true
+    tf_prefix: 'pallet'
+    # Empty uses incoming image header.frame_id (fallback: 'camera_optical_frame')
+    camera_optical_frame: ''
+    marker_lifetime_sec: 0.5
+
+    # Optional RGB-D back-projection mode (ablation baseline; default passive mono)
+    use_depth: false
+    depth_scale: 0.001
+    depth_sync_slop_sec: 0.05
+    depth_sync_queue_size: 10
+    depth_inner_roi_ratio: 0.5
+    depth_min_m: 0.2
+    depth_max_m: 25.0
+
+    # Latency logging (0 disables periodic INFO summaries)
+    log_timing_interval: 50
