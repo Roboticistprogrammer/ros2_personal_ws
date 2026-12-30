@@ -5,7 +5,7 @@
   <version>0.2.0</version>
   <description>ROS 2 YOLOv11 passive monocular pallet detector, 6-DoF pose estimator, and multi-backend benchmarking package.</description>
   <maintainer email="amir.salar@example.com">amir</maintainer>
-  <license>Apache-2.0</license>
+  <license>AGPL-3.0-only</license>
 
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>builtin_interfaces</exec_depend>

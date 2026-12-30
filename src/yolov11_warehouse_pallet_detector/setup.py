@@ -12,7 +12,7 @@ setup(
     data_files=[
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
-        ('share/' + package_name, ['package.xml']),
+        ('share/' + package_name, ['package.xml', 'LICENSE']),
         (os.path.join('share', package_name, 'config'), glob('config/*.yaml')),
         (os.path.join('share', package_name, 'launch'), glob('launch/*.launch.py')),
         (os.path.join('share', package_name, 'models'), glob('models/*')),
@@ -27,7 +27,7 @@ setup(
         'ROS 2 YOLOv11 passive monocular pallet detector, 6-DoF pose estimator, '
         'and multi-backend benchmarking package.'
     ),
-    license='Apache-2.0',
+    license='AGPL-3.0-only',
     extras_require={
         'test': [
             'pytest',

@@ -38,6 +38,7 @@ CSV_COLUMNS = [
     'Model',
     'Resolution',
     'Backend',
+    'Avg Dets',
     'Pre (ms)',
     'Inf (ms)',
     'PnP (ms)',
@@ -67,6 +68,7 @@ class BenchmarkRow:
     model: str
     resolution: int
     backend: str
+    avg_dets: float
     pre_ms: float
     inf_ms: float
     pnp_ms: float
@@ -84,6 +86,7 @@ class BenchmarkRow:
             'Model': self.model,
             'Resolution': self.resolution,
             'Backend': self.backend,
+            'Avg Dets': f'{self.avg_dets:.2f}',
             'Pre (ms)': f'{self.pre_ms:.3f}',
             'Inf (ms)': f'{self.inf_ms:.3f}',
             'PnP (ms)': f'{self.pnp_ms:.3f}',
@@ -299,16 +302,17 @@ def load_image_dir(image_dir: Path) -> List[np.ndarray]:
 
 def aggregate_samples(
     candidate: ModelCandidate,
-    samples: Sequence[Tuple[float, float, float, float]],
+    samples: Sequence[Tuple[float, float, float, float, float]],
     mode: str,
 ) -> BenchmarkRow:
-    """Compute mean, FPS, and p50/p95/p99 E2E percentiles from frame timings."""
+    """Compute mean, FPS, detection count, and p50/p95/p99 E2E percentiles."""
     arr = np.asarray(samples, dtype=np.float64)
     pre_mean = float(np.mean(arr[:, 0]))
     inf_mean = float(np.mean(arr[:, 1]))
     pnp_mean = float(np.mean(arr[:, 2]))
     e2e = arr[:, 3]
     e2e_mean = float(np.mean(e2e))
+    avg_dets = float(np.mean(arr[:, 4]))
     fps = 1000.0 / e2e_mean if e2e_mean > 0.0 else 0.0
     p50, p95, p99 = [float(v) for v in np.percentile(e2e, [50, 95, 99])]
 
@@ -316,6 +320,7 @@ def aggregate_samples(
         model=candidate.model_label,
         resolution=candidate.resolution,
         backend=candidate.backend_label,
+        avg_dets=avg_dets,
         pre_ms=pre_mean,
         inf_ms=inf_mean,
         pnp_ms=pnp_mean,
@@ -364,7 +369,7 @@ def benchmark_standalone(
 
     use_cuda_sync = torch.cuda.is_available() and device != 'cpu' and candidate.suffix != '.onnx'
     total_iters = warmup + timed_frames
-    samples: List[Tuple[float, float, float, float]] = []
+    samples: List[Tuple[float, float, float, float, float]] = []
 
     for idx in range(total_iters):
         src_img = frames[idx % len(frames)]
@@ -387,7 +392,9 @@ def benchmark_standalone(
         # 6-DoF solvePnP stage (falls back to synthetic ROI if synthetic image has 0 dets)
         t_pnp_start = time.perf_counter()
         boxes = results[0].boxes
+        n_dets = 0
         if boxes is not None and len(boxes) > 0:
+            n_dets = len(boxes)
             for pallet_id, box in enumerate(boxes):
                 xyxy = box.xyxy[0].tolist()
                 score = float(box.conf[0].item())
@@ -395,6 +402,7 @@ def benchmark_standalone(
                     cv_img, xyxy, intrinsics, pallet_id=pallet_id, confidence=score
                 )
         elif fallback_boxes is not None:
+            n_dets = 1
             estimator.estimate_pose(
                 cv_img,
                 fallback_boxes[idx % len(fallback_boxes)],
@@ -406,7 +414,7 @@ def benchmark_standalone(
         t_e2e_ms = (time.perf_counter() - t_e2e_start) * 1000.0
 
         if idx >= warmup:
-            samples.append((t_pre_ms, t_inf_ms, t_pnp_ms, t_e2e_ms))
+            samples.append((t_pre_ms, t_inf_ms, t_pnp_ms, t_e2e_ms, float(n_dets)))
 
     return aggregate_samples(candidate, samples, mode='standalone')
 
@@ -542,6 +550,7 @@ def benchmark_ros2_inprocess(
             float(item['inf_ms']),
             float(item['pnp_ms']),
             float(item['e2e_ms']),
+            float(item.get('num_detections', 0)),
         )
         for item in timed
     ]
@@ -687,7 +696,7 @@ def write_results(
         '## Pipeline Latency Breakdown',
         '',
         '| ' + ' | '.join(CSV_COLUMNS) + ' |',
-        '| ' + ' | '.join([':---', ':---:', ':---:'] + ['---:'] * 8) + ' |',
+        '| ' + ' | '.join([':---', ':---:', ':---:'] + ['---:'] * 9) + ' |',
     ]
 
     for row in rows:
@@ -927,7 +936,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 )
             rows.append(row)
             print(
-                f'  -> Pre={row.pre_ms:.2f}ms Inf={row.inf_ms:.2f}ms '
+                f'  -> Dets={row.avg_dets:.2f} Pre={row.pre_ms:.2f}ms Inf={row.inf_ms:.2f}ms '
                 f'PnP={row.pnp_ms:.2f}ms E2E={row.e2e_ms:.2f}ms '
                 f'({row.fps:.1f} FPS, p95={row.p95_ms:.2f}ms)'
             )

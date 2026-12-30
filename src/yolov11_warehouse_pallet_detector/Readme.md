@@ -257,3 +257,9 @@ documented as part of the system roadmap:
    partially occluded fork pockets.
 3. **Physical AMR / Forklift Trials**: Closed-loop validation on physical
    warehouse mobile manipulators under real lighting and floor reflections.
+
+## License
+
+This package is licensed under the **GNU Affero General Public License v3.0
+(`AGPL-3.0-only`)** — see [LICENSE](LICENSE) — consistent with Ultralytics
+YOLO11 and the packaged `EFFGRP` warehouse pallet weights.
