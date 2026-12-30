@@ -12,9 +12,15 @@ export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
 
 export ISAAC_ROS_WS="${ISAAC_ROS_WS:-${HOME}/workspaces/isaac_ros-dev/}"
-export ISAACSIM_PATH="${ISAACSIM_PATH:-/mnt/d/isaacsim/isaac-sim-6.0.0}"
-export ISAACSIM_PYTHON="${ISAACSIM_PYTHON:-${ISAACSIM_PATH}/python.bat}"
-export ISAACSIM="${ISAACSIM:-${ISAACSIM_PATH}/isaac-sim.bat}"
+if [[ -z "${ISAACSIM_PATH:-}" ]] || [[ ! -d "${ISAACSIM_PATH}" ]]; then
+    if [[ -d "/mnt/d/isaacsim/isaac-sim-6.0.0" ]]; then
+        export ISAACSIM_PATH="/mnt/d/isaacsim/isaac-sim-6.0.0"
+    else
+        export ISAACSIM_PATH="${ISAACSIM_PATH:-/mnt/d/isaacsim/isaac-sim-6.0.0}"
+    fi
+fi
+export ISAACSIM_PYTHON="${ISAACSIM_PATH}/python.bat"
+export ISAACSIM="${ISAACSIM_PATH}/isaac-sim.bat"
 export WAREHOUSE_USD="${WAREHOUSE_USD:-/Isaac/Samples/ROS2/Scenario/carter_warehouse_navigation.usd}"
 
 # Source ROS 2 Jazzy and workspace install overlay if present
@@ -78,13 +84,19 @@ _yolov11_start_isaac_sim() {
     fi
 
     local win_script="${open_stage_script}"
+    local win_isaac="${ISAACSIM}"
     if command -v wslpath >/dev/null 2>&1; then
         win_script="$(wslpath -w "${open_stage_script}")"
+        win_isaac="$(wslpath -w "${ISAACSIM}")"
     fi
 
     printf '%s\n' "Starting Isaac Sim: ${ISAACSIM}"
     printf '%s\n' "Opening warehouse stage: ${WAREHOUSE_USD}"
-    "${ISAACSIM}" --exec "${win_script}"
+    if command -v cmd.exe >/dev/null 2>&1; then
+        cmd.exe /c "\"${win_isaac}\" --exec \"${win_script}\""
+    else
+        "${ISAACSIM}" --exec "${win_script}"
+    fi
 }
 
 _yolov11_start_carter_stereo() {
@@ -101,13 +113,19 @@ _yolov11_start_carter_stereo() {
     fi
 
     local win_script="${carter_script}"
+    local win_py="${ISAACSIM_PYTHON}"
     if command -v wslpath >/dev/null 2>&1; then
         win_script="$(wslpath -w "${carter_script}")"
+        win_py="$(wslpath -w "${ISAACSIM_PYTHON}")"
     fi
 
     printf '%s\n' "Starting Carter Warehouse ROS 2 stereo demo: ${carter_script}"
     printf '%s\n' "Camera topics: /front_stereo_camera/left/image_raw & /front_stereo_camera/left/camera_info"
-    "${ISAACSIM_PYTHON}" "${win_script}"
+    if command -v cmd.exe >/dev/null 2>&1; then
+        cmd.exe /c "\"${win_py}\" \"${win_script}\""
+    else
+        "${ISAACSIM_PYTHON}" "${win_script}"
+    fi
 }
 
 if _yolov11_is_sourced; then

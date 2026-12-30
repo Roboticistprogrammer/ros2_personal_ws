@@ -1,5 +1,6 @@
 # Paper drafts & generated PDFs (kept local until ready for submission)
 paper/
+paper.zip
 
 # Local downloaded/exported multi-backend sweep weights
 # (reproducible via scripts/export_models.py; default whole_pallet_n_640.{pt,onnx} stay tracked)

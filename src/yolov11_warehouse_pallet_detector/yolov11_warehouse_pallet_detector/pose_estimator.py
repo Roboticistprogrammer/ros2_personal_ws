@@ -585,9 +585,20 @@ class PalletPoseEstimator:
         label = f'P{estimate.pallet_id} Z:{estimate.position[2]:.2f}m'
         if estimate.depth_z_m is not None:
             label += f' (D:{estimate.depth_z_m:.2f}m)'
-        text_org = (
-            max(4, int(estimate.bbox_xyxy[0])),
-            max(18, int(estimate.bbox_xyxy[1]) - 8),
+        img_h = image.shape[0]
+        text_y = int(estimate.bbox_xyxy[3]) + 20
+        if text_y > img_h - 8:
+            text_y = max(22, int(estimate.bbox_xyxy[1]) - 26)
+        text_org = (max(4, int(estimate.bbox_xyxy[0])), text_y)
+        cv2.putText(
+            image,
+            label,
+            text_org,
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.55,
+            (0, 0, 0),
+            4,
+            cv2.LINE_AA,
         )
         cv2.putText(
             image,

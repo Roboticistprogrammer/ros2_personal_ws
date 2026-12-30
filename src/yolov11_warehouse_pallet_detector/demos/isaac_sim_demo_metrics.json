@@ -1,0 +1,13 @@
+{
+  "model": "whole_pallet_s_640.pt",
+  "frames_processed": 10,
+  "frames_with_detections": 10,
+  "max_detections_per_frame": 2,
+  "mean_detections_per_frame": 2.0,
+  "mean_e2e_ms": 145.467,
+  "mean_fps": 6.87,
+  "depth_comparison_samples": 20,
+  "mean_abs_z_diff_m": 0.8395,
+  "out_mp4": "/home/amir/workspaces/ros2_ws/src/yolov11_warehouse_pallet_detector/demos/isaac_sim_warehouse_6dof_demo.mp4",
+  "out_grid": "/home/amir/workspaces/ros2_ws/src/yolov11_warehouse_pallet_detector/demos/isaac_sim_keyframes_grid.png"
+}
